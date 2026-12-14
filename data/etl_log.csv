@@ -3,3 +3,4 @@ run_time,rows_added,status,notes
 2026-12-12 15:49:02,2,ok,clean run
 2026-12-12 23:28:23,1,ok,clean run
 2026-12-13 14:03:09,0,warning,2026-12-12 6/55: scheduled but no result (holiday or missing)
+2026-12-14 13:50:55,2,warning,2026-12-12 6/55: scheduled but no result (holiday or missing)
