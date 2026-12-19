@@ -17,10 +17,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - name: Test Lucky Pick automation
+        run: python tests/test_lucky_pick_automation.py
       - id: scrape
         run: python scraper/scrape.py
         continue-on-error: true
-      - name: Commit new results
+      - name: Generate public Lucky Picks
+        run: python "Lucky Pick/automation.py"
+      - name: Commit updated results and Lucky Picks
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
