@@ -14,8 +14,13 @@ import lucky_pick
 class LuckyPickAutomationTests(unittest.TestCase):
     def test_latest_expected_draw_uses_game_schedule(self):
         today = dt.date(2026, 12, 20)
-        self.assertEqual(automation.latest_expected_draw("6/49", today), today)
-        self.assertEqual(automation.latest_expected_draw("6/55", today), dt.date(2026, 12, 19))
+        before_sunday_draw = dt.datetime(2026, 12, 20, 0, 30, tzinfo=automation.PH)
+        after_sunday_draw = dt.datetime(2026, 12, 20, 23, 30, tzinfo=automation.PH)
+        self.assertEqual(automation.latest_expected_draw("6/49", today, before_sunday_draw), dt.date(2026, 12, 17))
+        self.assertEqual(automation.latest_expected_draw("6/49", today, after_sunday_draw), today)
+        self.assertEqual(automation.latest_expected_draw("6/55", today, before_sunday_draw), dt.date(2026, 12, 19))
+        self.assertFalse(automation.today_draw_is_due("6/58", today, before_sunday_draw))
+        self.assertTrue(automation.today_draw_is_due("6/58", today, after_sunday_draw))
 
     def test_mismatch_in_window_requires_review(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -34,7 +39,8 @@ class LuckyPickAutomationTests(unittest.TestCase):
         draws = [(start + dt.timedelta(days=i), [1, 7, 10, 20, 30, 40]) for i in range(30)]
         load_draws.return_value = draws
 
-        row = automation.generate_game("6/49", Path("unused.csv"), dt.date(2026, 12, 20))[0]
+        now = dt.datetime(2026, 12, 20, 23, 30, tzinfo=automation.PH)
+        row = automation.generate_game("6/49", Path("unused.csv"), dt.date(2026, 12, 20), now)[0]
 
         self.assertEqual(row["status"], "Review")
         self.assertIn("Results are current only through", row["message"])
