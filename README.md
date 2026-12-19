@@ -10,6 +10,6 @@ Daily results for the 6-number games (6/42, 6/45, 6/49, 6/55, 6/58), updated by 
 
 Run by hand: Actions tab > Daily PCSO results > Run workflow.
 
-The workflow runs `Lucky Pick/automation.py` after updating draw results. It uses public results only: it never reads or uploads a picks/plays workbook. Generated combinations are public. If draw data is stale, a source mismatch exists, or the strict rules cannot produce a pick, the CSV records `Review` instead of publishing a combination. Personal retired picks and pair rotation are not available to this public automation.
+The workflow runs `Lucky Pick/automation.py` after updating draw results. It uses public results only: it never reads or uploads a picks/plays workbook. Generated combinations are public. If draw data is stale, sources disagree on the six numbers, or the strict rules cannot produce a pick, the CSV records `Review` instead of publishing a combination. Jackpot-only differences do not affect Lucky Pick generation. Personal retired picks and pair rotation are not available to this public automation.
 
 The Power BI model can read `data/lucky_pick.csv` from its raw GitHub URL. Configure a Power BI dataset refresh after the daily workflow to show updated results and picks in the Service.

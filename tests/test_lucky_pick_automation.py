@@ -33,6 +33,18 @@ class LuckyPickAutomationTests(unittest.TestCase):
             with self.assertRaisesRegex(lucky_pick.DataError, "Sources disagree"):
                 automation.check_for_mismatches(results, "6/49", {dt.date(2026, 12, 8)})
 
+    def test_jackpot_mismatch_does_not_block_number_pick(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            results = Path(temp_dir) / "results.csv"
+            results.write_text(
+                "game,draw_date,combination,check\n"
+                "6/45,2026-12-09,38-02-29-23-32-28,mismatch_jackpot:20561384.00\n",
+                encoding="utf-8",
+            )
+            automation.check_for_mismatches(
+                results, "6/45", {dt.date(2026, 12, 9)}
+            )
+
     @patch("automation.lp.load_draws")
     def test_stale_results_create_review_instead_of_a_pick(self, load_draws):
         start = dt.date(2026, 11, 19)

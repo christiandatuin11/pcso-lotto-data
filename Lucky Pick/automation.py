@@ -37,7 +37,7 @@ def check_for_mismatches(results_path, game, window_dates):
     with Path(results_path).open(newline="", encoding="utf-8-sig") as source:
         for row in csv.DictReader(source):
             if row["game"] == game and dt.date.fromisoformat(row["draw_date"]) in window_dates:
-                if row.get("check", "").startswith("mismatch"):
+                if row.get("check", "").startswith("mismatch_numbers:"):
                     raise lp.DataError(
                         f"Sources disagree on {game} draw {row['draw_date']}: {row['check']}"
                     )
