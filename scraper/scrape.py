@@ -1,6 +1,8 @@
 """Daily PCSO 6-number lotto scraper.
 
 Primary source: GMA News daily results page (predictable URL).
+Fallbacks:      Philstar, then pcsodraw.com (data from pcso.gov.ph), when GMA has no row for a game
+                (check = philstar_only / pcsodraw_only).
 Cross-check:    Philstar daily results page (found through its index page).
 Output:         data/results.csv (one row per game per draw) and data/etl_log.csv.
 
@@ -51,8 +53,12 @@ def text_lines(html):
 
 
 def game_from_header(line):
-    """Return game key if the line is a short game header such as 'Ultra Lotto 6/58:'."""
-    if len(line) > 40:
+    """Return game key if the line is a short game header such as 'Ultra Lotto 6/58:'.
+
+    Sentence fragments from the intro paragraph (for example the bold 'Lotto 6/42.')
+    end with '.' or ',' and are not headers.
+    """
+    if len(line) > 40 or line.endswith((".", ",")):
         return None
     m = re.search(r"6/(58|55|49|45|42)", line)
     if m and re.match(r"^(ultra|grand|super|mega)?\s*lotto\b|^(ultra|grand|super|mega)lotto", line, re.I):
@@ -76,7 +82,7 @@ def parse_gma(html):
         if not g:
             i += 1
             continue
-        nums, jackpot, j = [], None, i + 1
+        nums, jackpot, j, next_header = [], None, i + 1, False
         while j < len(lines) and j < i + 15:
             if re.fullmatch(r"\d{1,2}(?:\s+\d{1,2})*", lines[j]):
                 nums += [int(n) for n in lines[j].split()]
@@ -85,13 +91,13 @@ def parse_gma(html):
                 if jackpot is not None:
                     break
                 if game_from_header(lines[j]) or lines[j].endswith(":"):
+                    next_header = True  # leave it for the next pass, do not skip it
                     break
             j += 1
-        if len(nums) == 6 and jackpot:
-            out[g] = (nums, jackpot)
-        elif nums or jackpot:
-            out[g] = (nums, jackpot)  # keep; validation will flag it
-        i = j + 1
+        already_complete = g in out and len(out[g][0]) == 6 and out[g][1]
+        if (nums or jackpot) and not already_complete:
+            out[g] = (nums, jackpot)  # keep partial rows; validation will flag them
+        i = j if next_header else j + 1
     return out
 
 
@@ -136,6 +142,34 @@ def philstar_page(d):
     return None
 
 
+PCSODRAW_SLUG = {"6/58": "ultra-lotto-658", "6/55": "grand-lotto-655", "6/49": "super-lotto-649",
+                 "6/45": "mega-lotto-645", "6/42": "lotto-642"}
+
+
+def pcsodraw_url(game, d):
+    return f"https://www.pcsodraw.com/{PCSODRAW_SLUG[game]}/results/{d.day:02d}-{d.strftime('%b').lower()}-{d.year}/"
+
+
+def parse_pcsodraw(html):
+    """Third source (data comes from pcso.gov.ph). Return (numbers, jackpot, jackpot_winners) or None."""
+    lines = text_lines(html)
+    nums = None
+    for k, line in enumerate(lines):
+        if line.lower().startswith("winning numbers") and k + 1 < len(lines) \
+                and re.fullmatch(r"\d{1,2}(?:\s+\d{1,2}){5}", lines[k + 1]):
+            nums = [int(x) for x in lines[k + 1].split()]
+            break
+    if nums is None:
+        return None
+    jackpot = winners = None
+    for k, line in enumerate(lines):
+        if re.fullmatch(r"6/6 correct", line, re.I) and k + 2 < len(lines):
+            winners = int(lines[k + 1]) if lines[k + 1].isdigit() else None
+            jackpot = parse_money(lines[k + 2])
+            break
+    return nums, jackpot, winners
+
+
 def validate(game, nums, jackpot):
     errs = []
     if len(nums) != 6:
@@ -175,7 +209,7 @@ def infer_winners(rows):
     for g, rs in by_game.items():
         rs.sort(key=lambda r: r["draw_date"])
         for k, r in enumerate(rs):
-            if r["winners_source"] == "official":
+            if r["winners_source"] in ("official", "pcsodraw"):
                 continue
             if k + 1 < len(rs):
                 r["winners"] = 1 if float(rs[k + 1]["jackpot"]) < float(r["jackpot"]) else 0
@@ -216,16 +250,21 @@ def run(today=None):
     d = start
     while d <= today:
         html = fetch(gma_url(d))
-        if html is None:
-            if d < today and any(d.weekday() in days and (g, d.isoformat()) not in have for g, days in SCHEDULE.items()):
-                warnings.append(f"{d}: no GMA page")
-            d += timedelta(days=1)
-            continue
-        draws = parse_gma(html)
-        other = None
-        if draws:
-            ph = philstar_page(d)
-            other = parse_philstar(ph) if ph else None
+        draws = parse_gma(html) if html else {}
+        ph = philstar_page(d)
+        other = parse_philstar(ph) if ph else None
+        gma_games = set(draws)
+        for game, val in (other or {}).items():
+            if game not in draws and game in MAXNUM and val[1]:
+                draws[game] = val  # GMA layout problem: use Philstar and say so in the check column
+        third = {}  # games filled from the third source: game -> jackpot winners
+        for game, days in SCHEDULE.items():
+            if d.weekday() in days and game not in draws and (game, d.isoformat()) not in have:
+                p = fetch(pcsodraw_url(game, d))
+                got = parse_pcsodraw(p) if p else None
+                if got and got[1]:
+                    draws[game] = (got[0], got[1])
+                    third[game] = got[2]
         for game, (nums, jackpot) in draws.items():
             if (game, d.isoformat()) in have:
                 continue
@@ -235,12 +274,19 @@ def run(today=None):
             if errs:
                 errors += [f"{d} {e}" for e in errs]
                 continue
-            chk = cross_check(game, nums, jackpot, other)
+            if game in third:
+                chk = "pcsodraw_only"
+            elif game in gma_games:
+                chk = cross_check(game, nums, jackpot, other)
+            else:
+                chk = "philstar_only"
             if chk.startswith("mismatch"):
                 warnings.append(f"{d} {game} {chk}")
+            w = third.get(game)
             rows.append({"game": game, "draw_date": d.isoformat(),
                          "combination": "-".join(f"{n:02d}" for n in nums), "jackpot": f"{jackpot:.2f}",
-                         "winners": "", "winners_source": "pending", "check": chk})
+                         "winners": "" if w is None else w,
+                         "winners_source": "pcsodraw" if w is not None else "pending", "check": chk})
             have.add((game, d.isoformat()))
             added += 1
         for game, days in SCHEDULE.items():
