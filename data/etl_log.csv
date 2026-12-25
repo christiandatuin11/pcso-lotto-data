@@ -25,3 +25,4 @@ run_time,rows_added,status,notes
 2026-12-23 04:59:11,3,ok,clean run
 2026-12-24 04:51:43,2,ok,clean run
 2026-12-25 04:50:14,2,ok,clean run
+2026-12-26 04:46:12,2,warning,2026-12-25 6/58 mismatch_jackpot:500500000.00
